@@ -801,13 +801,19 @@ async function forgotPassword(req, res) {
     user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
     await user.save();
 
-    await sendPasswordResetEmail({
+    const emailResult = await sendPasswordResetEmail({
       toEmail: user.email,
       recipientName: user.name,
       role: user.role,
       token: rawToken,
       isAdminPortal: user.role === "system_admin",
     });
+
+    if (!emailResult?.emailSent) {
+      return res.status(503).json({
+        error: "Unable to dispatch email from server (cloud SMTP ports are blocked). Add BREVO_API_KEY or EMAIL_WEBHOOK_URL in Render Environment Variables.",
+      });
+    }
 
     return res.json({ message: genericMsg });
   } catch (err) {
