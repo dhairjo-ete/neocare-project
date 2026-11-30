@@ -6,6 +6,7 @@ const User = require("../models/User");
 const { sendPushAlert } = require("./fcm");
 const { emitNotification, emitDataChange } = require("../sockets/socket");
 const { notifyClinicalTeamSimultaneously } = require("./whatsappService");
+const { sendClinicalAlertEmail } = require("./emailService");
 const { evaluateCriticalAlertWithGemini, generateDeterministicAdvisory } = require("./geminiClinicalAgent");
 
 // Require 2 consecutive abnormal readings before firing an alert (debouncing)
@@ -125,7 +126,7 @@ async function checkThresholds(reading, io) {
 
         if (reading.patientId) {
           try {
-            patient = await Patient.findById(reading.patientId).populate("assignedDoctor assignedNurse", "name phone role");
+            patient = await Patient.findById(reading.patientId).populate("assignedDoctor assignedNurse", "name phone email role");
           } catch (e) {
             console.warn("[alertEngine] Failed to populate patient by reading.patientId:", e.message);
           }
@@ -135,7 +136,7 @@ async function checkThresholds(reading, io) {
         if (!patient && incubator?._id) {
           try {
             patient = await Patient.findOne({ incubatorId: incubator._id, dischargedAt: null })
-              .populate("assignedDoctor assignedNurse", "name phone role");
+              .populate("assignedDoctor assignedNurse", "name phone email role");
           } catch (e) {
             console.warn("[alertEngine] Failed to resolve active patient for incubator:", e.message);
           }
@@ -161,7 +162,7 @@ async function checkThresholds(reading, io) {
                 wardId: targetWardId,
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
-              }).select("name phone role");
+              }).select("name phone email role");
             }
             if (!doctor) {
               doctor = await User.findOne({
@@ -169,7 +170,7 @@ async function checkThresholds(reading, io) {
                 role: "doctor",
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
-              }).select("name phone role");
+              }).select("name phone email role");
             }
           } catch (e) {
             console.warn("[alertEngine] Failed to find duty doctor fallback:", e.message);
@@ -185,7 +186,7 @@ async function checkThresholds(reading, io) {
                 wardId: targetWardId,
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
-              }).select("name phone role");
+              }).select("name phone email role");
             }
             if (!dutyNurse) {
               dutyNurse = await User.findOne({
@@ -193,7 +194,7 @@ async function checkThresholds(reading, io) {
                 role: "nurse",
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
-              }).select("name phone role");
+              }).select("name phone email role");
             }
           } catch (e) {
             console.warn("[alertEngine] Failed to find duty nurse fallback:", e.message);
@@ -204,8 +205,10 @@ async function checkThresholds(reading, io) {
         const incubatorLabel = incubator?.label || reading.device_id;
         const doctorName = doctor?.name || "Assigned Attending";
         const doctorPhone = doctor?.phone || "";
+        const doctorEmail = doctor?.email || "";
         const nurseName = dutyNurse?.name || "Duty Nurse";
         const nursePhone = dutyNurse?.phone || "";
+        const nurseEmail = dutyNurse?.email || "";
 
         // 4. Create or Update Alert Document with rich clinical context
         try {
@@ -372,7 +375,10 @@ async function checkThresholds(reading, io) {
           console.log(`AI Engine  : ${alert.aiAssessment?.model || "deterministic-fallback"}`);
           console.log("==============================================================================\n");
 
-          // Step C: Dispatch simultaneously to Doctor and Nurse via WhatsApp / SMS Service
+          // Step C: Dispatch simultaneously to Doctor and Nurse via WhatsApp / SMS Service, with Email backup
+          let docDelivered = false;
+          let nurseDelivered = false;
+
           if (doctorPhone || nursePhone) {
             try {
               const dispatchResults = await notifyClinicalTeamSimultaneously({
@@ -384,22 +390,54 @@ async function checkThresholds(reading, io) {
                 nurseMessage: nurseWhatsappText,
               });
 
-              console.log(`[alertEngine] WhatsApp dispatch results -> Doctor: ${dispatchResults.doctor?.success ? "✓ SENT" : "✗ " + (dispatchResults.doctor?.error || "failed")} | Nurse: ${dispatchResults.nurse?.success ? "✓ SENT" : "✗ " + (dispatchResults.nurse?.error || "failed")}`);
+              docDelivered = Boolean(dispatchResults.doctor?.success && !dispatchResults.doctor?.simulated);
+              nurseDelivered = Boolean(dispatchResults.nurse?.success && !dispatchResults.nurse?.simulated);
 
-              try {
-                if (alert._id) {
-                  alert.teamNotifiedAt = new Date();
-                  await alert.save();
-                  emitDataChange("alert", "notify_team", alert);
-                }
-              } catch (saveErr) {
-                console.warn("[alertEngine] Failed to update teamNotifiedAt (non-blocking):", saveErr.message);
-              }
+              console.log(`[alertEngine] WhatsApp dispatch results -> Doctor: ${docDelivered ? "✓ SENT (" + dispatchResults.doctor.provider + ")" : "✗ " + (dispatchResults.doctor?.error || "failed")} | Nurse: ${nurseDelivered ? "✓ SENT (" + dispatchResults.nurse.provider + ")" : "✗ " + (dispatchResults.nurse?.error || "failed")}`);
             } catch (teamErr) {
               console.error("[alertEngine] Failed simultaneous WhatsApp dispatch:", teamErr.message);
             }
           } else {
             console.warn(`[alertEngine] ⚠️ No doctor or nurse phone available for ${patientName} (${incubatorLabel}) — WhatsApp dispatch skipped`);
+          }
+
+          // Step D: Email Fallback Backup — if WhatsApp did not deliver to Doctor or Nurse, send via SMTP Email
+          if (!docDelivered && doctorEmail) {
+            const emailRes = await sendClinicalAlertEmail({
+              toEmail: doctorEmail,
+              recipientName: doctorName,
+              patientName,
+              incubatorLabel,
+              condition: result.condition,
+              severity: result.severity,
+              advisoryText: docWhatsappText,
+            });
+            if (emailRes.success) docDelivered = true;
+          }
+
+          if (!nurseDelivered && nurseEmail) {
+            const emailRes = await sendClinicalAlertEmail({
+              toEmail: nurseEmail,
+              recipientName: nurseName,
+              patientName,
+              incubatorLabel,
+              condition: result.condition,
+              severity: result.severity,
+              advisoryText: nurseWhatsappText,
+            });
+            if (emailRes.success) nurseDelivered = true;
+          }
+
+          if (docDelivered || nurseDelivered) {
+            try {
+              if (alert._id) {
+                alert.teamNotifiedAt = new Date();
+                await alert.save();
+                emitDataChange("alert", "notify_team", alert);
+              }
+            } catch (saveErr) {
+              console.warn("[alertEngine] Failed to update teamNotifiedAt (non-blocking):", saveErr.message);
+            }
           }
         }
 

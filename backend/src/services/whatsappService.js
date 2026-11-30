@@ -33,6 +33,8 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
     return { success: false, provider: "none", error: `Message body too short or empty (length: ${(message || "").length})` };
   }
 
+  const providerErrors = [];
+
   // 1. Official Meta WhatsApp Cloud API (Direct from Meta - Zero Ban Risk)
   // https://developers.facebook.com/docs/whatsapp/cloud-api
   if (process.env.WHATSAPP_CLOUD_API_ACCESS_TOKEN && process.env.WHATSAPP_CLOUD_API_PHONE_NUMBER_ID) {
@@ -62,9 +64,12 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
       if (response.ok && data.messages?.[0]?.id) {
         return { success: true, provider: "MetaCloudAPI", messageId: data.messages[0].id };
       }
-      return { success: false, provider: "MetaCloudAPI", error: data.error?.message || "Meta API error" };
+      const errMsg = data.error?.message || "Meta API error";
+      console.warn(`[WhatsApp Service] MetaCloudAPI failed: ${errMsg}`);
+      providerErrors.push(`MetaCloudAPI: ${errMsg}`);
     } catch (err) {
-      return { success: false, provider: "MetaCloudAPI", error: err.message };
+      console.warn(`[WhatsApp Service] MetaCloudAPI error: ${err.message}`);
+      providerErrors.push(`MetaCloudAPI: ${err.message}`);
     }
   }
 
@@ -85,9 +90,12 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
       if (data.sent === "true" || data.id) {
         return { success: true, provider: "UltraMsg", messageId: data.id };
       }
-      return { success: false, provider: "UltraMsg", error: data.message || "Failed to send" };
+      const errMsg = data.error || data.message || "Failed to send";
+      console.warn(`[WhatsApp Service] UltraMsg failed: ${errMsg}`);
+      providerErrors.push(`UltraMsg: ${errMsg}`);
     } catch (err) {
-      return { success: false, provider: "UltraMsg", error: err.message };
+      console.warn(`[WhatsApp Service] UltraMsg error: ${err.message}`);
+      providerErrors.push(`UltraMsg: ${err.message}`);
     }
   }
 
@@ -110,26 +118,31 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
       if (data.idMessage) {
         return { success: true, provider: "GreenAPI", messageId: data.idMessage };
       }
-      return { success: false, provider: "GreenAPI", error: JSON.stringify(data) };
+      const errMsg = data.message || JSON.stringify(data);
+      console.warn(`[WhatsApp Service] GreenAPI failed: ${errMsg}`);
+      providerErrors.push(`GreenAPI: ${errMsg}`);
     } catch (err) {
-      return { success: false, provider: "GreenAPI", error: err.message };
+      console.warn(`[WhatsApp Service] GreenAPI error: ${err.message}`);
+      providerErrors.push(`GreenAPI: ${err.message}`);
     }
   }
 
-
-  // 3. CallMeBot Free Testing API (https://www.callmebot.com)
+  // 4. CallMeBot Free Testing API (https://www.callmebot.com)
   if (process.env.CALLMEBOT_API_KEY) {
     try {
       const url = `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(cleanPhone.replace("+", ""))}&text=${encodeURIComponent(message)}&apikey=${encodeURIComponent(process.env.CALLMEBOT_API_KEY)}`;
       const response = await fetch(url);
       const text = await response.text();
-      return { success: response.ok, provider: "CallMeBot", messageId: text.slice(0, 30) };
+      if (response.ok) {
+        return { success: true, provider: "CallMeBot", messageId: text.slice(0, 30) };
+      }
+      providerErrors.push(`CallMeBot: HTTP ${response.status}`);
     } catch (err) {
-      return { success: false, provider: "CallMeBot", error: err.message };
+      providerErrors.push(`CallMeBot: ${err.message}`);
     }
   }
 
-  // 4. Custom Webhook Gateway (e.g. Baileys / WPPConnect / Evolution API / SMS Gateway)
+  // 5. Custom Webhook Gateway (e.g. Baileys / WPPConnect / Evolution API / SMS Gateway)
   const webhookUrl = process.env.WHATSAPP_GATEWAY_URL || process.env.SMS_GATEWAY_URL;
   if (webhookUrl) {
     try {
@@ -144,27 +157,30 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
         }),
       });
       const data = await response.json().catch(() => ({}));
-      return { success: response.ok, provider: "CustomWebhook", messageId: data.id };
+      if (response.ok) {
+        return { success: true, provider: "CustomWebhook", messageId: data.id };
+      }
+      providerErrors.push(`CustomWebhook: HTTP ${response.status}`);
     } catch (err) {
-      return { success: false, provider: "CustomWebhook", error: err.message };
+      providerErrors.push(`CustomWebhook: ${err.message}`);
     }
   }
 
-  // 5. Development / Unconfigured Mode Notice
-  console.log(`\n[WhatsApp Service] ⚠️ Automated delivery active in DEV/SIMULATION mode.`);
-  console.log(`[WhatsApp Service] Target (${role.toUpperCase()}): ${cleanPhone}`);
-  console.log(`[WhatsApp Service] Content preview:\n${message.slice(0, 160)}...\n`);
-  console.log(`[WhatsApp Service] 💡 To receive real messages on physical WhatsApp devices, add ONE of these to backend/.env:`);
-  console.log(`   - Official Meta Cloud API: WHATSAPP_CLOUD_API_ACCESS_TOKEN & WHATSAPP_CLOUD_API_PHONE_NUMBER_ID`);
-  console.log(`   - Official Twilio:         TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER`);
-  console.log(`   - CallMeBot (Free test):   CALLMEBOT_API_KEY="your_api_key"`);
-  console.log(`   - Custom Webhook:          WHATSAPP_GATEWAY_URL="https://your-whatsapp-gateway.com/send"\n`);
+  // 6. All configured gateways failed or none configured
+  if (providerErrors.length > 0) {
+    return {
+      success: false,
+      provider: "cascade_failed",
+      error: providerErrors.join(" | "),
+    };
+  }
 
+  console.log(`\n[WhatsApp Service] ⚠️ No active WhatsApp gateway configured. Target (${role.toUpperCase()}): ${cleanPhone}`);
   return {
-    success: true,
-    provider: "MockSimulator",
+    success: false,
+    provider: "unconfigured",
     simulated: true,
-    note: "Add WHATSAPP_CLOUD_API_ACCESS_TOKEN or TWILIO credentials to backend/.env for real WhatsApp delivery.",
+    error: "No WhatsApp gateway credentials configured (add Green-API, Meta Cloud API, or active UltraMsg).",
   };
 }
 

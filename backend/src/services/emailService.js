@@ -222,4 +222,87 @@ async function sendStaffWelcomeEmail({ toEmail, recipientName, role, hospitalNam
   }
 }
 
-module.exports = { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail };
+async function sendClinicalAlertEmail({
+  toEmail,
+  recipientName,
+  patientName,
+  incubatorLabel,
+  condition,
+  severity,
+  advisoryText,
+}) {
+  if (!toEmail) {
+    return { success: false, emailSent: false, error: "No recipient email address" };
+  }
+
+  const smtpHost = process.env.SMTP_HOST ? process.env.SMTP_HOST.trim() : null;
+  const smtpUser = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : null;
+  const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.trim() : null;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === "true" || smtpPort === 465;
+
+  if (!smtpHost || !smtpUser || !smtpPass) {
+    return { success: false, emailSent: false, error: "SMTP not configured" };
+  }
+
+  try {
+    const transportConfig = {
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: { user: smtpUser, pass: smtpPass },
+      tls: { rejectUnauthorized: false },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    };
+    if (smtpHost.includes("gmail")) {
+      transportConfig.service = "gmail";
+    }
+
+    const transporter = nodemailer.createTransport(transportConfig);
+    const fromAddress = process.env.SMTP_FROM || `"NeoCare Clinical System" <${smtpUser}>`;
+    const isCritical = severity === "critical";
+    const priorityTag = isCritical ? "HIGH PRIORITY" : "Clinical Notice";
+    const subject = `[NeoCare ${priorityTag}] ${patientName || "Infant"} (${incubatorLabel || "NICU"}) - ${condition || "Alert"}`;
+
+    const formattedHtmlBody = String(advisoryText || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\*(.*?)\*/g, "<strong>$1</strong>")
+      .replace(/\n/g, "<br />");
+
+    const htmlBody = `
+      <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 620px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff;">
+        <div style="border-bottom: 3px solid ${isCritical ? "#e11d48" : "#d97706"}; padding-bottom: 12px; margin-bottom: 18px;">
+          <h2 style="color: ${isCritical ? "#be123c" : "#b45309"}; margin: 0; font-size: 18px;">
+            🩺 NeoCare Clinical Advisory : ${isCritical ? "High Priority" : "Clinical Notice"}
+          </h2>
+          <p style="color: #64748b; font-size: 12.5px; margin: 4px 0 0;">NeoCare Neonatal Incubator Monitoring System</p>
+        </div>
+        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 16px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+          ${formattedHtmlBody}
+        </div>
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
+        <p style="color: #94a3b8; font-size: 11.5px; margin: 0;">Automated Clinical Backup Notification • Delivered via NeoCare SMTP</p>
+      </div>
+    `;
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject,
+      text: advisoryText,
+      html: htmlBody,
+    });
+
+    console.log(`[CLINICAL ALERT EMAIL SENT] To: ${recipientName} (${toEmail}) | Message ID: ${info.messageId}`);
+    return { success: true, emailSent: true, messageId: info.messageId };
+  } catch (err) {
+    console.error(`[CLINICAL ALERT EMAIL ERROR] Failed for ${toEmail}:`, err.message);
+    return { success: false, emailSent: false, error: err.message };
+  }
+}
+
+module.exports = { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendClinicalAlertEmail };
