@@ -70,6 +70,11 @@ async function checkThresholds(reading, io) {
           continue; // In cooldown for this specific severity
         }
 
+        // Lock cooldown & reset debounce counter SYNCHRONOUSLY before awaiting DB/AI/WhatsApp calls
+        // so overlapping telemetry ticks cannot trigger duplicate alerts while dispatch is in-flight.
+        consecutiveAbnormal[cooldownKey] = Date.now();
+        consecutiveAbnormal[key] = 0;
+
         // Check if an unacknowledged alert already exists for this incubator and vital type
         let alert = null;
         try {
@@ -440,9 +445,6 @@ async function checkThresholds(reading, io) {
             }
           }
         }
-
-        consecutiveAbnormal[cooldownKey] = Date.now();
-        consecutiveAbnormal[key] = 0; // reset counter after firing
       }
     } else {
       consecutiveAbnormal[key] = 0; // reset streak when normal

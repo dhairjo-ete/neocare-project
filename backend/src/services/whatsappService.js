@@ -124,7 +124,7 @@ async function sendWhatsAppMessage({ phone, message, role = "clinician" }) {
       if (data.idMessage) {
         return { success: true, provider: "GreenAPI", messageId: data.idMessage };
       }
-      const errMsg = data.message || JSON.stringify(data);
+      const errMsg = data.correspondentsStatus?.description || data.invokeStatus?.description || data.message || JSON.stringify(data);
       console.warn(`[WhatsApp Service] GreenAPI failed: ${errMsg}`);
       providerErrors.push(`GreenAPI: ${errMsg}`);
     } catch (err) {

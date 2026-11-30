@@ -2,6 +2,7 @@ const Alert = require("../models/Alert");
 const Patient = require("../models/Patient");
 const User = require("../models/User");
 const { notifyClinicalTeamSimultaneously } = require("../services/whatsappService");
+const { sendClinicalAlertEmail } = require("../services/emailService");
 
 async function getAlerts(req, res) {
   const { deviceId, acknowledged, patientId, from, to, limit } = req.query;
@@ -163,32 +164,47 @@ async function notifyClinicalTeam(req, res) {
 
   let doctorPhone = alert.assignedDoctorPhone;
   let doctorName = alert.assignedDoctorName;
+  let doctorEmail = "";
   let nursePhone = alert.dutyNursePhone;
   let nurseName = alert.dutyNurseName;
+  let nurseEmail = "";
 
-  // Fallback lookup if not stored on alert record
-  if (!doctorPhone && alert.patientId) {
+  // Populate from patient's assigned doctor & nurse first if missing
+  if (alert.patientId) {
     try {
-      const p = await Patient.findById(alert.patientId).populate("assignedDoctor", "name phone");
-      if (p?.assignedDoctor?.phone) {
-        doctorPhone = p.assignedDoctor.phone;
-        doctorName = p.assignedDoctor.name;
+      const p = await Patient.findById(alert.patientId).populate("assignedDoctor assignedNurse", "name phone email");
+      if (p?.assignedDoctor) {
+        if (!doctorPhone && p.assignedDoctor.phone) {
+          doctorPhone = p.assignedDoctor.phone;
+          doctorName = p.assignedDoctor.name;
+        }
+        if (p.assignedDoctor.email) doctorEmail = p.assignedDoctor.email;
+      }
+      if (p?.assignedNurse) {
+        if (!nursePhone && p.assignedNurse.phone) {
+          nursePhone = p.assignedNurse.phone;
+          nurseName = p.assignedNurse.name;
+        }
+        if (p.assignedNurse.email) nurseEmail = p.assignedNurse.email;
       }
     } catch {}
   }
 
-  if (!nursePhone && (alert.wardId || alert.hospitalId)) {
+  if ((!nursePhone || !nurseEmail) && (alert.wardId || alert.hospitalId)) {
     try {
       let nurse = null;
       if (alert.wardId) {
-        nurse = await User.findOne({ hospitalId: alert.hospitalId, role: "nurse", wardId: alert.wardId, isApproved: true });
+        nurse = await User.findOne({ hospitalId: alert.hospitalId, role: "nurse", wardId: alert.wardId, isApproved: true }).select("name phone email");
       }
       if (!nurse && alert.hospitalId) {
-        nurse = await User.findOne({ hospitalId: alert.hospitalId, role: "nurse", isApproved: true });
+        nurse = await User.findOne({ hospitalId: alert.hospitalId, role: "nurse", isApproved: true }).select("name phone email");
       }
-      if (nurse?.phone) {
-        nursePhone = nurse.phone;
-        nurseName = nurse.name;
+      if (nurse) {
+        if (!nursePhone && nurse.phone) {
+          nursePhone = nurse.phone;
+          nurseName = nurse.name;
+        }
+        if (!nurseEmail && nurse.email) nurseEmail = nurse.email;
       }
     } catch {}
   }
@@ -200,12 +216,15 @@ async function notifyClinicalTeam(req, res) {
   const typeFormatted = (alert.type || "").replace(/_/g, " ").toUpperCase();
 
   const formattedDoc = doctorName ? (doctorName.startsWith("Dr.") ? doctorName : `Dr. ${doctorName}`) : "Attending Physician";
+  const isPriority = alert.severity === "critical" || (condition && condition.toLowerCase().includes("severe"));
+  const docTitle = isPriority ? "NeoCare Clinical Advisory : High Priority" : "NeoCare Clinical Advisory : Clinical Notice";
+  const nurseTitle = isPriority ? "NeoCare Bedside Advisory : High Priority" : "NeoCare Bedside Advisory : Clinical Notice";
 
   const aiNote = (alert.aiAssessment?.analyzed && alert.aiAssessment?.clinicalImpression)
-    ? `\n• *AI Assessment (Gemini 3.6 Flash)*: ${alert.aiAssessment.clinicalImpression}`
+    ? `\n• *AI Assessment (${alert.aiAssessment.model || "Gemini"})*: ${alert.aiAssessment.clinicalImpression}`
     : "";
 
-  const docMessage = `🩺 *NEOCARE CLINICAL ADVISORY • ATTENDING PHYSICIAN*\n\n` +
+  const docMessage = `🩺 *${docTitle}*\n\n` +
     `Dear ${formattedDoc},\n\n` +
     `Supervisory notification regarding patient under your care:\n\n` +
     `• Patient: *${patientName}*\n` +
@@ -215,10 +234,11 @@ async function notifyClinicalTeam(req, res) {
     `${aiNote}\n` +
     `• Timestamp: ${new Date().toLocaleTimeString()}\n\n` +
     `A bedside evaluation or telemetry chart review is recommended at your earliest clinical convenience.\n\n` +
-    `Hospital Administration • NeoCare Neonatal Incubator Monitoring System`;
+    `NeoCare Neonatal Incubator Monitoring System`;
 
-  const nurseMessage = `🩺 *NEOCARE BEDSIDE ADVISORY • NURSING STATION*\n\n` +
-    `Dear Nurse ${nurseName || "Duty Nurse"},\n\n` +
+  const formattedNurse = nurseName ? (nurseName.startsWith("Nurse") ? nurseName : `Nurse ${nurseName}`) : "Nurse On Duty";
+  const nurseMessage = `🩺 *${nurseTitle}*\n\n` +
+    `Dear ${formattedNurse},\n\n` +
     `Supervisory notification regarding patient in *${incubatorLabel}*:\n\n` +
     `• Patient: *${patientName}*\n` +
     `• Bed Location: *${incubatorLabel}*\n` +
@@ -226,7 +246,7 @@ async function notifyClinicalTeam(req, res) {
     `• Recorded Value: *${typeFormatted}: ${value}*\n` +
     `• Timestamp: ${new Date().toLocaleTimeString()}\n\n` +
     `Immediate bedside assessment of infant comfort, sensor placement, and vitals is requested.\n\n` +
-    `Hospital Administration • NeoCare Neonatal Incubator Monitoring System`;
+    `NeoCare Neonatal Incubator Monitoring System`;
 
   const dispatchResults = await notifyClinicalTeamSimultaneously({
     doctorPhone,
@@ -236,6 +256,29 @@ async function notifyClinicalTeam(req, res) {
     docMessage,
     nurseMessage,
   });
+
+  if (!dispatchResults.doctor?.success && doctorEmail) {
+    dispatchResults.doctorEmail = await sendClinicalAlertEmail({
+      toEmail: doctorEmail,
+      recipientName: doctorName,
+      patientName,
+      incubatorLabel,
+      condition,
+      severity: alert.severity,
+      advisoryText: docMessage,
+    });
+  }
+  if (!dispatchResults.nurse?.success && nurseEmail) {
+    dispatchResults.nurseEmail = await sendClinicalAlertEmail({
+      toEmail: nurseEmail,
+      recipientName: nurseName,
+      patientName,
+      incubatorLabel,
+      condition,
+      severity: alert.severity,
+      advisoryText: nurseMessage,
+    });
+  }
 
   alert.teamNotifiedAt = new Date();
   alert.teamNotifiedBy = req.user.id;
