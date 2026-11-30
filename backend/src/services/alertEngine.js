@@ -160,8 +160,9 @@ async function checkThresholds(reading, io) {
 
         if ((!doctor || !doctor.phone) && targetHospitalId) {
           try {
+            let fallbackDoctor = null;
             if (targetWardId) {
-              doctor = await User.findOne({
+              fallbackDoctor = await User.findOne({
                 hospitalId: targetHospitalId,
                 role: "doctor",
                 wardId: targetWardId,
@@ -169,14 +170,15 @@ async function checkThresholds(reading, io) {
                 phone: { $exists: true, $ne: "" },
               }).select("name phone email role");
             }
-            if (!doctor) {
-              doctor = await User.findOne({
+            if (!fallbackDoctor) {
+              fallbackDoctor = await User.findOne({
                 hospitalId: targetHospitalId,
                 role: "doctor",
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
               }).select("name phone email role");
             }
+            if (fallbackDoctor) doctor = fallbackDoctor;
           } catch (e) {
             console.warn("[alertEngine] Failed to find duty doctor fallback:", e.message);
           }
@@ -184,8 +186,9 @@ async function checkThresholds(reading, io) {
 
         if ((!dutyNurse || !dutyNurse.phone) && targetHospitalId) {
           try {
+            let fallbackNurse = null;
             if (targetWardId) {
-              dutyNurse = await User.findOne({
+              fallbackNurse = await User.findOne({
                 hospitalId: targetHospitalId,
                 role: "nurse",
                 wardId: targetWardId,
@@ -193,14 +196,15 @@ async function checkThresholds(reading, io) {
                 phone: { $exists: true, $ne: "" },
               }).select("name phone email role");
             }
-            if (!dutyNurse) {
-              dutyNurse = await User.findOne({
+            if (!fallbackNurse) {
+              fallbackNurse = await User.findOne({
                 hospitalId: targetHospitalId,
                 role: "nurse",
                 isApproved: true,
                 phone: { $exists: true, $ne: "" },
               }).select("name phone email role");
             }
+            if (fallbackNurse) dutyNurse = fallbackNurse;
           } catch (e) {
             console.warn("[alertEngine] Failed to find duty nurse fallback:", e.message);
           }
@@ -261,9 +265,9 @@ async function checkThresholds(reading, io) {
           const notif = await Notification.create({
             targetRole: "all",
             targetUserId: null,
-            hospitalId: reading.hospitalId || null,
+            hospitalId: targetHospitalId || null,
             type: "vital_alert",
-            patientId: reading.patientId || null,
+            patientId: patient?._id || reading.patientId || null,
             alertId: alert._id,
             severity: result.severity,
             title: `${result.severity === "critical" ? "Clinical Priority" : "Clinical Notice"}: ${patientName} (${incubatorLabel})`,
@@ -345,6 +349,7 @@ async function checkThresholds(reading, io) {
                   evaluatedAt: new Date(),
                 };
                 await alert.save();
+                emitDataChange("alert", "update", alert);
               }
             } catch (saveErr) {
               console.warn("[alertEngine] Failed to persist AI assessment (non-blocking):", saveErr.message);

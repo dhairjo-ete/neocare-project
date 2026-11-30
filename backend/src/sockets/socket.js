@@ -94,6 +94,13 @@ function emitNotification(notification) {
   } else if (["doctor", "nurse"].includes(notification.targetRole) && notification.targetUserId) {
     const uid = notification.targetUserId._id || notification.targetUserId;
     _io.to(`room:user:${uid}`).emit("notification:new", notification);
+  } else if (notification.targetRole === "all") {
+    if (notification.hospitalId) {
+      _io.to(`room:hospital:${notification.hospitalId}`).emit("notification:new", notification);
+      _io.to("room:system_admin").emit("notification:new", notification);
+    } else {
+      _io.emit("notification:new", notification);
+    }
   }
 }
 

@@ -91,11 +91,19 @@ export default function Dashboard() {
     if (action === "acknowledge") {
       setAlerts((prev) =>
         prev.map((a) =>
-          a._id === data._id
+          String(a._id) === String(data._id)
             ? { ...a, acknowledged: true, acknowledgedBy: data.acknowledgedBy, acknowledgedAt: data.acknowledgedAt }
             : a
         )
       );
+    } else if (action === "notify_team" || action === "update") {
+      setAlerts((prev) => {
+        const idx = prev.findIndex((a) => String(a._id) === String(data._id));
+        if (idx === -1) return prev;
+        const updated = [...prev];
+        updated[idx] = { ...updated[idx], ...data };
+        return updated;
+      });
     } else if (action === "close_patient") {
       setAlerts((prev) => prev.filter((a) => String(a.patientId) !== String(data.patientId)));
     }
@@ -132,7 +140,7 @@ export default function Dashboard() {
     });
   }, []);
 
-  useSocket(onVitals, onAlert, null, onStandby, onAlertChange, onControlUpdated);
+  useSocket(onVitals, onAlert, onAlert, onStandby, onAlertChange, onControlUpdated);
 
   // #6 FIX: Load unacknowledged alerts on mount so they persist across page reloads
   useEffect(() => {

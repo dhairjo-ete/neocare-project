@@ -96,15 +96,19 @@ export default function MarqueeBanner() {
       setEmergencyAlerts((prev) => {
         return [
           { ...escAlert, escalated: true },
-          ...prev.filter((a) => a._id !== escAlert._id && a.device_id !== escAlert.device_id),
+          ...prev.filter((a) => String(a._id) !== String(escAlert._id) && !(a.device_id === escAlert.device_id && a.type === escAlert.type)),
         ].slice(0, 5);
       });
     });
 
-    // Clear alert when acknowledged by clinician
+    // Clear or update alert when acknowledged/updated by clinician
     socket.on("alert:change", (change) => {
       if (change?.action === "acknowledge" && change?.data?._id) {
-        setEmergencyAlerts((prev) => prev.filter((a) => a._id !== change.data._id));
+        setEmergencyAlerts((prev) => prev.filter((a) => String(a._id) !== String(change.data._id)));
+      } else if ((change?.action === "notify_team" || change?.action === "update") && change?.data?._id) {
+        setEmergencyAlerts((prev) =>
+          prev.map((a) => (String(a._id) === String(change.data._id) ? { ...a, ...change.data } : a))
+        );
       } else if (change?.action === "close_patient" && change?.data?.patientId) {
         setEmergencyAlerts((prev) => prev.filter((a) => String(a.patientId) !== String(change.data.patientId)));
       }

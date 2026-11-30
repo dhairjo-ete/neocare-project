@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import axiosClient from "../api/axiosClient";
 import {
+  cleanPhoneNumberForWhatsApp,
   formatDoctorClinicalAdvisory,
   formatNurseClinicalAdvisory,
 } from "../utils/clinicalCommunication";
@@ -55,8 +56,8 @@ export default function NotifyClinicalTeamModal({
     alertData.dutyNursePhone || (typeof rawNurse === "object" && rawNurse?.phone) || ""
   );
 
-  // Direct WhatsApp links
-  const cleanDocPhone = doctorPhone.replace(/[^0-9]/g, "");
+  // Direct WhatsApp links (using Bangladesh/international normalization)
+  const cleanDocPhone = cleanPhoneNumberForWhatsApp(doctorPhone);
   let docWaLink = null;
   if (cleanDocPhone) {
     try {
@@ -77,7 +78,7 @@ export default function NotifyClinicalTeamModal({
     }
   }
 
-  const cleanNursePhone = nursePhone.replace(/[^0-9]/g, "");
+  const cleanNursePhone = cleanPhoneNumberForWhatsApp(nursePhone);
   let nurseWaLink = null;
   if (cleanNursePhone) {
     try {
