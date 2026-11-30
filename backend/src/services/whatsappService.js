@@ -7,9 +7,13 @@
 
 function sanitizePhoneNumber(phone) {
   if (!phone) return "";
-  // Keep leading + if present, strip spaces, dashes, parentheses
-  const cleaned = phone.trim().replace(/[^\d+]/g, "");
-  // If no leading +, ensure clean numbers
+  // Strip spaces, dashes, parentheses, keeping digits and leading +
+  const cleaned = String(phone).trim().replace(/[^\d+]/g, "");
+  const digits = cleaned.replace(/\D/g, "");
+  // Normalize 11-digit Bangladesh local mobile format (01XXXXXXXXX -> +8801XXXXXXXXX)
+  if (digits.length === 11 && digits.startsWith("01")) {
+    return `+88${digits}`;
+  }
   return cleaned;
 }
 
