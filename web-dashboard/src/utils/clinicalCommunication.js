@@ -47,8 +47,23 @@ export function getPublicWebOrigin() {
   return "https://neocaretelemetry.netlify.app";
 }
 
+function formatImbalancedVital(type, value) {
+  const t = String(type || "").toLowerCase();
+  if (t === "spo2") {
+    return `*SpO2: ${value}%* (Normal: ≥94%)`;
+  }
+  if (t === "heart_rate") {
+    return `*Heart Rate: ${value} bpm* (Normal: 100–180 bpm)`;
+  }
+  if (t === "temperature") {
+    return `*Temperature: ${value}°C* (Normal: 36.0–37.8°C)`;
+  }
+  const label = String(type || "Vital").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return `*${label}: ${value}*`;
+}
+
 /**
- * Formats a courteous, professional clinical advisory for attending physicians.
+ * Formats a courteous, concise clinical advisory for attending physicians.
  *
  * @param {Object} params
  * @param {string} params.patientName
@@ -70,61 +85,35 @@ export function formatDoctorClinicalAdvisory(params = {}) {
       condition = "Physiological parameter observation",
       type = "Telemetry Reading",
       value = "N/A",
-      assignedDoctorName = "Doctor",
-      timestamp = null,
       deviceId = null,
       escalated = false,
     } = params;
 
-    const docStr = typeof assignedDoctorName === "object" && assignedDoctorName
-      ? (assignedDoctorName.name || "Doctor")
-      : String(assignedDoctorName || "Doctor");
-    const formattedDoctor = formatDoctorName(docStr);
-
-    let timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    try {
-      if (timestamp) {
-        const d = new Date(timestamp);
-        if (!isNaN(d.getTime())) {
-          timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        }
-      }
-    } catch {}
-
-    const cleanType = String(type || "Telemetry");
-    const paramLabel = cleanType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     const header = escalated
-      ? "📋 NeoCare Clinical Advisory • Supervisor Notification"
-      : "🩺 NeoCare Clinical Advisory • Neonatal Care";
-
-    const recommendation = escalated
-      ? "An ongoing parameter variance has elapsed without acknowledgement. A bedside assessment or nursing consultation is requested at your earliest convenience."
-      : "A bedside evaluation or telemetry chart review is recommended at your earliest clinical convenience.";
+      ? "🩺 *NeoCare Clinical Advisory : High Priority*"
+      : "🩺 *NeoCare Clinical Advisory : Clinical Notice*";
 
     const origin = getPublicWebOrigin();
     const bedUrl = deviceId ? `${origin}/dashboard?device=${deviceId}` : `${origin}/dashboard`;
+    const imbalancedLine = formatImbalancedVital(type, value);
 
     return (
       `${header}\n\n` +
-      `Dear ${formattedDoctor},\n\n` +
-      `This is an automated advisory regarding your admitted patient:\n\n` +
-      `• Patient: ${patientName}\n` +
-      `• Bed Location: ${incubatorLabel}\n` +
-      `• Observation: ${condition}\n` +
-      `• Recorded Value: ${paramLabel}: ${value}\n` +
-      `• Timestamp: ${timeStr}\n\n` +
-      `${recommendation}\n\n` +
-      `🔗 Live Bed Telemetry: ${bedUrl}\n\n` +
-      `NeoCare Clinical Monitoring Services`
+      `*Patient:* ${patientName}  |  *Bed:* ${incubatorLabel}\n` +
+      `*Alert:* ${condition}\n` +
+      `*Imbalanced Vital:* ${imbalancedLine}\n\n` +
+      `*Action:* Bedside clinical review requested.\n\n` +
+      `🔗 *Telemetry:* ${bedUrl}\n` +
+      `NeoCare Neonatal Incubator Monitoring System`
     );
   } catch (err) {
     console.error("[formatDoctorClinicalAdvisory] Fallback triggered:", err);
-    return `🩺 NeoCare Clinical Advisory\n\nPatient: ${params?.patientName || "Admitted Infant"}\nBed: ${params?.incubatorLabel || "NICU Bed"}\nObservation: ${params?.condition || "Telemetry notice"}\nValue: ${params?.value || "N/A"}`;
+    return `🩺 *NeoCare Clinical Advisory : Clinical Notice*\n\n*Patient:* ${params?.patientName || "Admitted Infant"} | *Bed:* ${params?.incubatorLabel || "NICU Bed"}\n*Alert:* ${params?.condition || "Telemetry notice"}\n*Imbalanced Vital:* ${formatImbalancedVital(params?.type, params?.value || "N/A")}\n\nNeoCare Neonatal Incubator Monitoring System`;
   }
 }
 
 /**
- * Formats a courteous, structured clinical advisory for bedside duty nurses.
+ * Formats a courteous, concise clinical advisory for bedside duty nurses.
  *
  * @param {Object} params
  * @returns {string} Formatted WhatsApp / SMS message text
@@ -137,56 +126,32 @@ export function formatNurseClinicalAdvisory(params = {}) {
       condition = "Physiological parameter observation",
       type = "Telemetry Reading",
       value = "N/A",
-      nurseName = "Duty Nurse",
-      timestamp = null,
       deviceId = null,
       escalated = false,
     } = params;
 
-    const nurseStr = typeof nurseName === "object" && nurseName
-      ? (nurseName.name || "Duty Nurse")
-      : String(nurseName || "Duty Nurse");
-    const formattedNurse = nurseStr.startsWith("Nurse") ? nurseStr : `Nurse ${nurseStr}`;
-
-    let timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    try {
-      if (timestamp) {
-        const d = new Date(timestamp);
-        if (!isNaN(d.getTime())) {
-          timeStr = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        }
-      }
-    } catch {}
-
-    const cleanType = String(type || "Telemetry");
-    const paramLabel = cleanType.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
     const header = escalated
-      ? "📋 NeoCare Bedside Advisory • Supervisor Notice"
-      : "🩺 NeoCare Bedside Advisory • Nursing Station";
-
-    const recommendation = escalated
-      ? "An ongoing parameter variance has elapsed without acknowledgement. Immediate bedside verification of sensor placement, airway, and vitals is requested."
-      : "Immediate bedside verification of infant comfort, sensor placement, and physiological status is requested.";
+      ? "🩺 *NeoCare Bedside Advisory : High Priority*"
+      : "🩺 *NeoCare Bedside Advisory : Clinical Notice*";
 
     const origin = getPublicWebOrigin();
     const bedUrl = deviceId ? `${origin}/dashboard?device=${deviceId}` : `${origin}/dashboard`;
+    const imbalancedLine = formatImbalancedVital(type, value);
 
     return (
       `${header}\n\n` +
-      `Dear ${formattedNurse},\n\n` +
-      `This is an automated advisory regarding patient in ${incubatorLabel}:\n\n` +
-      `• Patient: ${patientName}\n` +
-      `• Bed Location: ${incubatorLabel}\n` +
-      `• Observation: ${condition}\n` +
-      `• Recorded Value: ${paramLabel}: ${value}\n` +
-      `• Timestamp: ${timeStr}\n\n` +
-      `${recommendation}\n\n` +
-      `🔗 Live Bed Telemetry: ${bedUrl}\n\n` +
-      `NeoCare Clinical Monitoring Services`
+      `*Patient:* ${patientName}  |  *Bed:* ${incubatorLabel}\n` +
+      `*Alert:* ${condition}\n` +
+      `*Imbalanced Vital:* ${imbalancedLine}\n\n` +
+      `*Immediate Actions:*\n` +
+      `1. Inspect sensor probe & ECG lead contact\n` +
+      `2. Verify airway patency & breathing effort\n\n` +
+      `🔗 *Bedside View:* ${bedUrl}\n` +
+      `NeoCare Neonatal Incubator Monitoring System`
     );
   } catch (err) {
     console.error("[formatNurseClinicalAdvisory] Fallback triggered:", err);
-    return `🩺 NeoCare Bedside Advisory\n\nPatient: ${params?.patientName || "Admitted Infant"}\nBed: ${params?.incubatorLabel || "NICU Bed"}\nObservation: ${params?.condition || "Telemetry notice"}\nValue: ${params?.value || "N/A"}`;
+    return `🩺 *NeoCare Bedside Advisory : Clinical Notice*\n\n*Patient:* ${params?.patientName || "Admitted Infant"} | *Bed:* ${params?.incubatorLabel || "NICU Bed"}\n*Alert:* ${params?.condition || "Telemetry notice"}\n*Imbalanced Vital:* ${formatImbalancedVital(params?.type, params?.value || "N/A")}\n\nNeoCare Neonatal Incubator Monitoring System`;
   }
 }
 

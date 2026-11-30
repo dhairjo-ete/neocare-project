@@ -3,6 +3,7 @@ const Patient = require("../models/Patient");
 const User = require("../models/User");
 const { notifyClinicalTeamSimultaneously } = require("../services/whatsappService");
 const { sendClinicalAlertEmail } = require("../services/emailService");
+const { buildClinicalMessages } = require("../services/geminiClinicalAgent");
 
 async function getAlerts(req, res) {
   const { deviceId, acknowledged, patientId, from, to, limit } = req.query;
@@ -213,40 +214,40 @@ async function notifyClinicalTeam(req, res) {
   const incubatorLabel = alert.incubatorLabel || alert.device_id;
   const condition = alert.condition || alert.type;
   const value = alert.value;
-  const typeFormatted = (alert.type || "").replace(/_/g, " ").toUpperCase();
 
   const formattedDoc = doctorName ? (doctorName.startsWith("Dr.") ? doctorName : `Dr. ${doctorName}`) : "Attending Physician";
   const isPriority = alert.severity === "critical" || (condition && condition.toLowerCase().includes("severe"));
-  const docTitle = isPriority ? "NeoCare Clinical Advisory : High Priority" : "NeoCare Clinical Advisory : Clinical Notice";
-  const nurseTitle = isPriority ? "NeoCare Bedside Advisory : High Priority" : "NeoCare Bedside Advisory : Clinical Notice";
+  const portalBase = (process.env.FRONTEND_URL && !process.env.FRONTEND_URL.includes("localhost"))
+    ? process.env.FRONTEND_URL.replace(/\/+$/, "")
+    : "https://neocaretelemetry.netlify.app";
+  const bedUrl = `${portalBase}/dashboard?device=${encodeURIComponent(alert.device_id || "")}`;
 
-  const aiNote = (alert.aiAssessment?.analyzed && alert.aiAssessment?.clinicalImpression)
-    ? `\n• *AI Assessment (${alert.aiAssessment.model || "Gemini"})*: ${alert.aiAssessment.clinicalImpression}`
-    : "";
+  const clinicalImpression = (alert.aiAssessment?.analyzed && alert.aiAssessment?.clinicalImpression)
+    ? alert.aiAssessment.clinicalImpression
+    : `${condition} detected; bedside clinical review advised.`;
 
-  const docMessage = `🩺 *${docTitle}*\n\n` +
-    `Dear ${formattedDoc},\n\n` +
-    `Supervisory notification regarding patient under your care:\n\n` +
-    `• Patient: *${patientName}*\n` +
-    `• Bed Location: *${incubatorLabel}*\n` +
-    `• Observation: *${condition}*\n` +
-    `• Recorded Value: *${typeFormatted}: ${value}*` +
-    `${aiNote}\n` +
-    `• Timestamp: ${new Date().toLocaleTimeString()}\n\n` +
-    `A bedside evaluation or telemetry chart review is recommended at your earliest clinical convenience.\n\n` +
-    `NeoCare Neonatal Incubator Monitoring System`;
+  const doctorOrders = (Array.isArray(alert.aiAssessment?.suggestedOrders) && alert.aiAssessment.suggestedOrders.length > 0)
+    ? alert.aiAssessment.suggestedOrders
+    : ["Bedside patient assessment", "Verify sensor probe & lead placement", "Review telemetry trend"];
 
-  const formattedNurse = nurseName ? (nurseName.startsWith("Nurse") ? nurseName : `Nurse ${nurseName}`) : "Nurse On Duty";
-  const nurseMessage = `🩺 *${nurseTitle}*\n\n` +
-    `Dear ${formattedNurse},\n\n` +
-    `Supervisory notification regarding patient in *${incubatorLabel}*:\n\n` +
-    `• Patient: *${patientName}*\n` +
-    `• Bed Location: *${incubatorLabel}*\n` +
-    `• Observation: *${condition}*\n` +
-    `• Recorded Value: *${typeFormatted}: ${value}*\n` +
-    `• Timestamp: ${new Date().toLocaleTimeString()}\n\n` +
-    `Immediate bedside assessment of infant comfort, sensor placement, and vitals is requested.\n\n` +
-    `NeoCare Neonatal Incubator Monitoring System`;
+  const nurseChecklist = [
+    "Inspect sensor probe & ECG lead placement",
+    "Verify airway patency & breathing effort",
+    `Update ${formattedDoc} if abnormal persists`,
+  ];
+
+  const { doctorAdvisory: docMessage, nurseAdvisory: nurseMessage } = buildClinicalMessages({
+    isPriority,
+    patientName,
+    incubatorLabel,
+    condition,
+    type: alert.type,
+    value,
+    clinicalImpression,
+    doctorOrders,
+    nurseChecklist,
+    bedUrl,
+  });
 
   const dispatchResults = await notifyClinicalTeamSimultaneously({
     doctorPhone,

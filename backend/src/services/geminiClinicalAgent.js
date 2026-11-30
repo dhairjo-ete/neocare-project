@@ -39,8 +39,69 @@ function getPostnatalAgeStr(dob) {
 }
 
 /**
+ * Formats the exact imbalanced vital parameter with unit and normal reference range.
+ */
+function formatImbalancedVital(type, value) {
+  const t = String(type || "").toLowerCase();
+  if (t === "spo2") {
+    return `*SpO2: ${value}%* (Normal: ≥94%)`;
+  }
+  if (t === "heart_rate") {
+    return `*Heart Rate: ${value} bpm* (Normal: 100–180 bpm)`;
+  }
+  if (t === "temperature") {
+    return `*Temperature: ${value}°C* (Normal: 36.0–37.8°C)`;
+  }
+  const label = String(type || "Vital").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  return `*${label}: ${value}*`;
+}
+
+/**
+ * Shared concise message builder for Doctor & Duty Nurse WhatsApp/Email advisories.
+ */
+function buildClinicalMessages({
+  isPriority,
+  patientName,
+  incubatorLabel,
+  condition,
+  type,
+  value,
+  clinicalImpression,
+  doctorOrders,
+  nurseChecklist,
+  bedUrl,
+}) {
+  const advisoryTitle = isPriority ? "NeoCare Clinical Advisory : High Priority" : "NeoCare Clinical Advisory : Clinical Notice";
+  const nurseTitle = isPriority ? "NeoCare Bedside Advisory : High Priority" : "NeoCare Bedside Advisory : Clinical Notice";
+  const imbalancedLine = formatImbalancedVital(type, value);
+
+  const doctorAdvisory =
+    `🩺 *${advisoryTitle}*\n\n` +
+    `*Patient:* ${patientName}  |  *Bed:* ${incubatorLabel}\n` +
+    `*Alert:* ${condition}\n` +
+    `*Imbalanced Vital:* ${imbalancedLine}\n\n` +
+    `*Assessment:* ${clinicalImpression}\n` +
+    `*Orders:*\n` +
+    doctorOrders.slice(0, 3).map((o, i) => `${i + 1}. ${o}`).join("\n") + "\n\n" +
+    `🔗 *Telemetry:* ${bedUrl}\n` +
+    `NeoCare Neonatal Incubator Monitoring System`;
+
+  const nurseAdvisory =
+    `🩺 *${nurseTitle}*\n\n` +
+    `*Patient:* ${patientName}  |  *Bed:* ${incubatorLabel}\n` +
+    `*Alert:* ${condition}\n` +
+    `*Imbalanced Vital:* ${imbalancedLine}\n\n` +
+    `*Immediate Actions:*\n` +
+    nurseChecklist.slice(0, 3).map((c, i) => `${i + 1}. ${c}`).join("\n") + "\n\n" +
+    `🔗 *Bedside View:* ${bedUrl}\n` +
+    `NeoCare Neonatal Incubator Monitoring System`;
+
+  return { doctorAdvisory, nurseAdvisory };
+}
+
+/**
  * Deterministic Clinical Fallback Generator
- * Formulates medically sound SBAR and nursing action protocols when Gemini API is
+ * Formulates concise, medically sound SBAR and nursing action protocols when Gemini API is
  * offline, unconfigured, or experiencing network timeout. Ensures zero patient alarm dropping.
  */
 function generateDeterministicAdvisory({
@@ -51,86 +112,86 @@ function generateDeterministicAdvisory({
   value,
   condition,
   doctorName,
-  nurseName,
 }) {
   const patientName = patient?.name || "Admitted Infant";
-  const syndrome = patient?.primarySyndrome || "Neonatal Intensive Monitoring";
-  const ga = patient?.gestationalAgeWeeks ? `${patient.gestationalAgeWeeks}w` : "Preterm";
-  const bw = patient?.birthWeightGrams ? `${patient.birthWeightGrams}g` : "N/A";
-  const pna = getPostnatalAgeStr(patient?.dateOfBirth);
   const formattedDoc = doctorName ? (doctorName.startsWith("Dr.") ? doctorName : `Dr. ${doctorName}`) : "Attending Physician";
-  const formattedNurse = nurseName?.startsWith("Nurse") ? nurseName : `Nurse ${nurseName || "On Duty"}`;
-  const paramLabel = String(type || "vital").replace(/_/g, " ").toUpperCase();
   const bedUrl = `${PUBLIC_PORTAL_BASE}/dashboard?device=${encodeURIComponent(deviceId || "")}`;
 
-  let clinicalImpression = `Acute parameter deviation noted for ${paramLabel} (${value}). Bedside clinical review indicated.`;
+  let clinicalImpression = `Parameter variance detected (${type}: ${value}); bedside assessment advised.`;
   let doctorOrders = [
-    "Bedside physical auscultation and cardiorespiratory evaluation",
-    "Continuous monitor inspection & verify waveform plethysmography",
-    "Inspect incubator micro-environment setpoints and thermal balance",
+    "Bedside cardiorespiratory & auscultation check",
+    "Verify monitor lead & sensor waveform",
+    "Review incubator thermal & O2 settings",
   ];
   let nurseChecklist = [
-    "Inspect physical sensor probe placement & skin contact immediately.",
-    "Verify airway patency, head alignment, and breathing effort.",
-    "Inspect incubator canopy closure and continuous oxygen delivery.",
-    "Escalate to Attending Physician if parameter remains outside normal limits.",
+    "Check sensor probe placement & skin contact",
+    "Verify airway patency & breathing effort",
+    `Escalate to ${formattedDoc} if abnormal persists`,
   ];
 
   if (type === "spo2") {
-    clinicalImpression = `Acute hypoxemia: SpO2 dropped to ${value}% in infant with ${syndrome} (GA: ${ga}, BW: ${bw}, ${pna}). High risk of hypoxic injury.`;
+    clinicalImpression = `Hypoxemia (SpO2 ${value}%); evaluate airway & oxygen delivery.`;
     doctorOrders = [
-      "Immediate airway clearance and gentle suctioning of secretions",
-      "Verify pulse oximeter probe alignment and plethysmograph waveform",
-      "Assess CPAP prong seal, PEEP pressure, and consider FiO2 titration",
-      "Evaluate chest expansion and respiratory effort; prepare blood gas",
+      "Clear airway & gently suction secretions",
+      "Verify SpO2 probe seal & pleth waveform",
+      "Assess CPAP/PEEP & titrate FiO2; prep blood gas",
+    ];
+    nurseChecklist = [
+      "Reposition SpO2 probe & check perfusion",
+      "Confirm nasal cannula / CPAP prong seal",
+      `Notify ${formattedDoc} if SpO2 stays <94%`,
     ];
   } else if (type === "heart_rate" && value < 100) {
-    clinicalImpression = `Acute bradycardia: Heart rate dropped to ${value} bpm in infant with ${syndrome} (GA: ${ga}, BW: ${bw}).`;
+    clinicalImpression = `Bradycardia (HR ${value} bpm); assess for apnea or vagal trigger.`;
     doctorOrders = [
-      "Perform gentle tactile stimulation and verify airway patency",
-      "Check 3-lead ECG electrode adherence and signal quality",
-      "Assess for vagal response, apnea of prematurity, or desaturation cascade",
-      "Prepare neonatal resuscitation protocol if heart rate remains < 80 bpm",
+      "Gentle tactile stimulation & airway check",
+      "Verify 3-lead ECG electrode contact",
+      "Assess for apnea/desat; prep resuscitation if <80",
+    ];
+    nurseChecklist = [
+      "Inspect 3-lead ECG pads & check pulse",
+      "Check breathing effort & gentle stimulation",
+      `Alert ${formattedDoc} if HR stays <100 bpm`,
     ];
   } else if (type === "heart_rate" && value > 180) {
-    clinicalImpression = `Marked tachycardia: Heart rate elevated to ${value} bpm in infant with ${syndrome}.`;
+    clinicalImpression = `Tachycardia (HR ${value} bpm); check thermal stress, pain, or fever.`;
     doctorOrders = [
-      "Evaluate infant comfort, pain, or thermal agitation in incubator",
-      "Verify core temperature to rule out febrile state or chamber overheating",
-      "Inspect hydration status and assess for supraventricular tachycardia (SVT)",
+      "Assess infant comfort, pain, or agitation",
+      "Check core temperature & chamber heat",
+      "Evaluate hydration & rule out SVT",
+    ];
+    nurseChecklist = [
+      "Check infant comfort & chamber temperature",
+      "Verify ECG lead signal stability",
+      `Update ${formattedDoc} if HR remains >180 bpm`,
     ];
   } else if (type === "temperature") {
-    clinicalImpression = `Thermal dysregulation: Core temperature recorded at ${value}°C in incubator ${incubatorLabel}.`;
+    clinicalImpression = `Thermal variance (${value}°C); evaluate skin probe & servocontrol.`;
     doctorOrders = [
-      "Verify incubator air temperature and skin sensor probe adherence",
-      "Check incubator canopy closure and air draft around infant",
-      "Monitor for cold stress or hyperthermia and adjust servocontrol mode",
+      "Verify skin probe adherence & air temp",
+      "Inspect incubator canopy seal & drafts",
+      "Adjust servocontrol setpoint as needed",
+    ];
+    nurseChecklist = [
+      "Check skin probe contact & adhesive",
+      "Confirm incubator hood/portholes closed",
+      `Notify ${formattedDoc} if temp remains out of range`,
     ];
   }
 
   const isPriority = (condition && condition.toLowerCase().includes("severe")) || false;
-  const advisoryTitle = isPriority ? "NeoCare Clinical Advisory : High Priority" : "NeoCare Clinical Advisory : Clinical Notice";
-  const nurseTitle = isPriority ? "NeoCare Bedside Advisory : High Priority" : "NeoCare Bedside Advisory : Clinical Notice";
-
-  const doctorAdvisory =
-    `🩺 *${advisoryTitle}*\n\n` +
-    `Dear ${formattedDoc},\n\n` +
-    `• *Situation*: ${condition} (${paramLabel}: ${value}) detected in *${incubatorLabel}*.\n` +
-    `• *Background*: Infant *${patientName}* (GA: ${ga}, BW: ${bw}, ${pna}) admitted with ${syndrome}.\n` +
-    `• *Assessment*: ${clinicalImpression}\n` +
-    `• *Proposed Orders*:\n` +
-    doctorOrders.slice(0, 4).map((o, i) => `  ${i + 1}. ${o}`).join("\n") + "\n\n" +
-    `🔗 *Live Bed Telemetry*: ${bedUrl}\n\n` +
-    `NeoCare Neonatal Incubator Monitoring System`;
-
-  const nurseAdvisory =
-    `🩺 *${nurseTitle}*\n\n` +
-    `Dear ${formattedNurse},\n\n` +
-    `Bedside alert regarding *${patientName}* in *${incubatorLabel}* (${paramLabel}: ${value}):\n\n` +
-    `*Immediate Action Checklist*:\n` +
-    nurseChecklist.map((c, i) => `${i + 1}. ${c}`).join("\n") + "\n\n" +
-    `🔗 *Bedside View*: ${bedUrl}\n\n` +
-    `NeoCare Neonatal Incubator Monitoring System`;
+  const { doctorAdvisory, nurseAdvisory } = buildClinicalMessages({
+    isPriority,
+    patientName,
+    incubatorLabel,
+    condition: condition || "Vital Variance",
+    type,
+    value,
+    clinicalImpression,
+    doctorOrders,
+    nurseChecklist,
+    bedUrl,
+  });
 
   return {
     isCritical: true,
@@ -208,18 +269,18 @@ Analyze this urgent vital signs event:
 
 CLINICAL OBJECTIVES:
 1. Distinguish between true physiological decompensation vs sensor movement artifact.
-2. Formulate a concise 1-2 sentence clinical impression focusing on physiological etiology.
-3. Provide 3-4 specific, prioritized physician orders (diagnostic/therapeutic).
-4. Provide 3-4 immediate bedside nursing interventions (rapid response checklist).
+2. Formulate ONE ultra-concise clinical impression sentence (max 15 words).
+3. Provide 3 short, prioritized physician orders (max 8 words each).
+4. Provide 3 short bedside nursing actions (max 8 words each).
 
 Return STRICTLY a JSON object without markdown fences matching:
 {
   "isCritical": true,
   "isArtifact": false,
   "confidence": 0.96,
-  "impression": "1-2 sentence diagnostic assessment",
-  "doctorOrders": ["order 1", "order 2", "order 3"],
-  "nurseChecklist": ["action 1", "action 2", "action 3"]
+  "impression": "Concise 1-sentence assessment (<=15 words)",
+  "doctorOrders": ["Short order 1", "Short order 2", "Short order 3"],
+  "nurseChecklist": ["Short action 1", "Short action 2", "Short action 3"]
 }`;
 
   const ai = new GoogleGenAI({ apiKey });
@@ -258,28 +319,18 @@ Return STRICTLY a JSON object without markdown fences matching:
         : ["Inspect physical sensor probe placement & skin contact", "Verify airway patency", "Inspect incubator canopy"];
 
       const isPriority = (result?.severity === "critical") || (result?.condition && result.condition.toLowerCase().includes("severe"));
-      const advisoryTitle = isPriority ? "NeoCare Clinical Advisory : High Priority" : "NeoCare Clinical Advisory : Clinical Notice";
-      const nurseTitle = isPriority ? "NeoCare Bedside Advisory : High Priority" : "NeoCare Bedside Advisory : Clinical Notice";
-
-      const doctorAdvisory =
-        `🩺 *${advisoryTitle}*\n\n` +
-        `Dear ${formattedDoc},\n\n` +
-        `• *Situation*: ${result.condition || "Vital Variance"} (${paramLabel}: ${value}) in *${incubatorLabel}*.\n` +
-        `• *Background*: Infant *${patientName}* (GA: ${ga}, BW: ${bw}, ${pna}) admitted with ${syndrome}.\n` +
-        `• *AI Assessment (${modelToUse})*: ${clinicalImpression}\n` +
-        `• *Proposed Orders*:\n` +
-        doctorOrders.slice(0, 4).map((o, i) => `  ${i + 1}. ${o}`).join("\n") + "\n\n" +
-        `🔗 *Live Bed Telemetry*: ${bedUrl}\n\n` +
-        `NeoCare Neonatal Incubator Monitoring System`;
-
-      const nurseAdvisory =
-        `🩺 *${nurseTitle}*\n\n` +
-        `Dear ${formattedNurse},\n\n` +
-        `Bedside alert for *${patientName}* in *${incubatorLabel}* (${paramLabel}: ${value}):\n\n` +
-        `*Immediate Action Checklist*:\n` +
-        nurseChecklist.slice(0, 4).map((c, i) => `${i + 1}. ${c}`).join("\n") + "\n\n" +
-        `🔗 *Bedside Telemetry*: ${bedUrl}\n\n` +
-        `NeoCare Neonatal Incubator Monitoring System`;
+      const { doctorAdvisory, nurseAdvisory } = buildClinicalMessages({
+        isPriority,
+        patientName,
+        incubatorLabel,
+        condition: result.condition || "Vital Variance",
+        type,
+        value,
+        clinicalImpression,
+        doctorOrders,
+        nurseChecklist,
+        bedUrl,
+      });
 
       console.log(`[geminiClinicalAgent] ✅ Generated clinical advisory via ${modelToUse} (confidence: ${parsed.confidence || 0.95})`);
 
@@ -436,5 +487,7 @@ module.exports = {
   generateDeterministicAdvisory,
   generateGuardianAdmissionMessageWithGemini,
   generateDeterministicGuardianMessage,
+  formatImbalancedVital,
+  buildClinicalMessages,
   PRIMARY_MODEL,
 };
