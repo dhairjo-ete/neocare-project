@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import PublicHeader from "../components/PublicHeader";
+import ForgotPasswordCard from "../components/ForgotPasswordCard";
 import { isElectron } from "../utils/isElectron";
 
 const PORTALS = [
@@ -16,6 +17,7 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [statusMsg, setStatusMsg] = useState("");
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -86,14 +88,22 @@ export default function Login() {
                 key={p.key}
                 type="button"
                 className={`portal-tab ${portal === p.key ? "active" : ""}`}
-                onClick={() => { setPortal(p.key); setError(""); setStatusMsg(""); }}
+                onClick={() => { setPortal(p.key); setError(""); setStatusMsg(""); setShowForgotPassword(false); }}
               >
                 {p.label}
               </button>
             ))}
           </div>
 
-          <div className="login-caption">{portalDescriptions[portal]}</div>
+          {showForgotPassword && portal !== "patient" ? (
+            <ForgotPasswordCard
+              defaultEmail={email}
+              portalLabel={portal === "hospital_admin" ? "Hospital In-Charge" : "Doctor / Nurse"}
+              onBack={() => setShowForgotPassword(false)}
+            />
+          ) : (
+            <>
+              <div className="login-caption">{portalDescriptions[portal]}</div>
 
           {justRegistered && !error && !statusMsg && (
             <div className="success-text">{registrationMsg || "Account created! Please verify your email and wait for admin approval."}</div>
@@ -118,9 +128,28 @@ export default function Login() {
             </div>
 
             <div className="field">
-              <label htmlFor="password">
-                {portal === "patient" ? "Patient Access Code (from SMS)" : "Password"}
-              </label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                <label htmlFor="password" style={{ marginBottom: 0 }}>
+                  {portal === "patient" ? "Patient Access Code (from SMS)" : "Password"}
+                </label>
+                {portal !== "patient" && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowForgotPassword(true); setError(""); setStatusMsg(""); }}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "var(--brand, #0284c7)",
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                      padding: 0,
+                    }}
+                  >
+                    Forgot Password?
+                  </button>
+                )}
+              </div>
               <input
                 id="password"
                 type={portal === "patient" ? "text" : "password"}
@@ -159,6 +188,8 @@ export default function Login() {
               {portal === "patient" ? "Access Baby Records" : "Log in"}
             </button>
           </form>
+            </>
+          )}
 
           <div className="auth-switch" style={{ marginTop: 16 }}>
             {portal === "patient" ? (

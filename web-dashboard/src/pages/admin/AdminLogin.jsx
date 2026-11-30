@@ -2,12 +2,14 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import PublicHeader from "../../components/PublicHeader";
+import ForgotPasswordCard from "../../components/ForgotPasswordCard";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
 
@@ -60,7 +62,17 @@ export default function AdminLogin() {
               </div>
             </div>
           </div>
-  <div className="login-caption" style={{ margin: "14px 0 20px" }}>
+          {showForgotPassword ? (
+            <div style={{ marginTop: 14 }}>
+              <ForgotPasswordCard
+                defaultEmail={email}
+                portalLabel="System Administrator"
+                onBack={() => setShowForgotPassword(false)}
+              />
+            </div>
+          ) : (
+          <>
+          <div className="login-caption" style={{ margin: "14px 0 20px" }}>
             This portal is restricted to authorized system administrators only. Please enter your credentials to proceed.
           </div>
 
@@ -81,7 +93,24 @@ export default function AdminLogin() {
             </div>
 
             <div className="field">
-              <label htmlFor="admin-password">Secure Password / Passkey</label>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <label htmlFor="admin-password" style={{ marginBottom: 0 }}>Secure Password / Passkey</label>
+                <button
+                  type="button"
+                  onClick={() => { setShowForgotPassword(true); setError(""); }}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--brand, #0284c7)",
+                    fontSize: 12,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  Forgot Password?
+                </button>
+              </div>
               <input
                 id="admin-password"
                 type="password"
@@ -96,6 +125,8 @@ export default function AdminLogin() {
               {loading ? "Authenticating..." : "Authenticate as System Admin"}
             </button>
           </form>
+          </>
+          )}
 
           <div className="auth-switch" style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border-subtle)" }}>
             Need hospital staff or guardian portal?{" "}

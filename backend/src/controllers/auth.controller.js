@@ -1,9 +1,10 @@
+const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const Hospital = require("../models/Hospital");
 const Notification = require("../models/Notification");
-const { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail } = require("../services/emailService");
+const { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendPasswordResetEmail } = require("../services/emailService");
 const { emitNotification, emitDataChange } = require("../sockets/socket");
 
 
@@ -775,6 +776,85 @@ async function firstTimeChangePassword(req, res) {
   }
 }
 
+// 9. Forgot Password via Email
+async function forgotPassword(req, res) {
+  try {
+    const { email } = req.body;
+    if (!email || !String(email).trim()) {
+      return res.status(400).json({ error: "Please enter your registered email address." });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const user = await User.findOne({ email: cleanEmail });
+
+    // Always return generic success message to prevent email enumeration
+    const genericMsg = "If an account exists with this email, a password reset link has been sent.";
+
+    if (!user || user.role === "patient") {
+      return res.json({ message: genericMsg });
+    }
+
+    const rawToken = generateVerificationToken();
+    const hashedToken = crypto.createHash("sha256").update(rawToken).digest("hex");
+
+    user.resetPasswordToken = hashedToken;
+    user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+    await user.save();
+
+    await sendPasswordResetEmail({
+      toEmail: user.email,
+      recipientName: user.name,
+      role: user.role,
+      token: rawToken,
+      isAdminPortal: user.role === "system_admin",
+    });
+
+    return res.json({ message: genericMsg });
+  } catch (err) {
+    console.error("[forgotPassword]", err);
+    return res.status(500).json({ error: "Failed to process password reset request." });
+  }
+}
+
+// 10. Reset Password with Token
+async function resetPassword(req, res) {
+  try {
+    const { token, newPassword } = req.body;
+    if (!token || !String(token).trim()) {
+      return res.status(400).json({ error: "Password reset token is required." });
+    }
+    if (!newPassword || String(newPassword).trim().length < 6) {
+      return res.status(400).json({ error: "New password must be at least 6 characters long." });
+    }
+
+    const hashedToken = crypto.createHash("sha256").update(String(token).trim()).digest("hex");
+    const user = await User.findOne({
+      resetPasswordToken: hashedToken,
+      resetPasswordExpires: { $gte: new Date() },
+    });
+
+    if (!user) {
+      return res.status(400).json({ error: "Invalid or expired password reset link. Please request a new one." });
+    }
+
+    user.passwordHash = await bcrypt.hash(String(newPassword).trim(), 10);
+    user.mustChangePassword = false;
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
+    await user.save();
+
+    emitDataChange("user", "update", user);
+
+    return res.json({
+      message: "Your password has been reset successfully. You can now log in.",
+      role: user.role,
+    });
+  } catch (err) {
+    console.error("[resetPassword]", err);
+    return res.status(500).json({ error: "Failed to reset password." });
+  }
+}
+
 module.exports = {
   registerHospitalAdmin,
   registerStaff,
@@ -785,4 +865,6 @@ module.exports = {
   approveUser,
   rejectUser,
   firstTimeChangePassword,
+  forgotPassword,
+  resetPassword,
 };

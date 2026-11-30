@@ -29,6 +29,8 @@ const userSchema = new mongoose.Schema({
   isApproved: { type: Boolean, default: false },
   verificationToken: { type: String, default: null },
   verificationTokenExpires: { type: Date, default: null },
+  resetPasswordToken: { type: String, default: null },
+  resetPasswordExpires: { type: Date, default: null },
 
   // For doctors and nurses: forces them to set permanent password after first login
   mustChangePassword: { type: Boolean, default: false },
@@ -41,6 +43,8 @@ userSchema.set("toJSON", {
   transform: (doc, ret) => {
     delete ret.passwordHash;
     delete ret.verificationToken;
+    delete ret.resetPasswordToken;
+    delete ret.resetPasswordExpires;
     return ret;
   },
 });

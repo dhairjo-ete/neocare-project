@@ -9,6 +9,8 @@ const {
   approveUser,
   rejectUser,
   firstTimeChangePassword,
+  forgotPassword,
+  resetPassword,
 } = require("../controllers/auth.controller");
 const verifyToken = require("../middleware/verifyToken");
 
@@ -16,6 +18,8 @@ router.post("/register-hospital-admin", registerHospitalAdmin);
 router.post("/register-staff", registerStaff);
 router.get("/verify-email", verifyEmail);
 router.post("/login", login);
+router.post("/forgot-password", forgotPassword);
+router.post("/reset-password", resetPassword);
 router.post("/magic-access", magicAccess);
 router.post("/first-time-password", verifyToken, firstTimeChangePassword);
 

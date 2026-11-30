@@ -305,4 +305,91 @@ async function sendClinicalAlertEmail({
   }
 }
 
-module.exports = { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendClinicalAlertEmail };
+async function sendPasswordResetEmail({ toEmail, recipientName, role, token, isAdminPortal = false }) {
+  const frontendUrl = getFrontendUrl();
+  const resetUrl = `${frontendUrl}/reset-password?token=${encodeURIComponent(token)}${isAdminPortal ? "&portal=admin" : ""}`;
+
+  console.log("\n=======================================================");
+  console.log(`[EMAIL SERVICE] Preparing Password Reset for ${toEmail}`);
+  console.log(`[RECIPIENT] ${recipientName} (${String(role || "").toUpperCase()})`);
+
+  const smtpHost = process.env.SMTP_HOST ? process.env.SMTP_HOST.trim() : null;
+  const smtpUser = process.env.SMTP_USER ? process.env.SMTP_USER.trim() : null;
+  const smtpPass = process.env.SMTP_PASS ? process.env.SMTP_PASS.trim() : null;
+  const smtpPort = Number(process.env.SMTP_PORT || 587);
+  const smtpSecure = process.env.SMTP_SECURE === "true" || smtpPort === 465;
+
+  try {
+    let transporter;
+    let fromAddress;
+
+    if (smtpHost && smtpUser && smtpPass) {
+      const transportConfig = {
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpSecure,
+        auth: { user: smtpUser, pass: smtpPass },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      };
+      if (smtpHost.includes("gmail")) {
+        transportConfig.service = "gmail";
+      }
+      transporter = nodemailer.createTransport(transportConfig);
+      fromAddress = process.env.SMTP_FROM || `"NeoCare Platform" <${smtpUser}>`;
+    } else {
+      const testAccount = await nodemailer.createTestAccount();
+      transporter = nodemailer.createTransport({
+        host: "smtp.ethereal.email",
+        port: 587,
+        secure: false,
+        auth: { user: testAccount.user, pass: testAccount.pass },
+      });
+      fromAddress = `"NeoCare Platform" <${testAccount.user}>`;
+    }
+
+    const roleLabel = String(role || "User").replace(/_/g, " ").toUpperCase();
+    const subject = `[NeoCare] Reset Your Account Password`;
+    const htmlBody = `
+      <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;">
+        <h2 style="color: #0f172a; margin-top: 0;">NeoCare Password Reset</h2>
+        <p style="color: #475569; font-size: 15px;">Hello <strong>${recipientName || "User"}</strong>,</p>
+        <p style="color: #475569; font-size: 15px;">
+          We received a request to reset the password for your <strong>${roleLabel}</strong> account on the NeoCare platform.
+        </p>
+        <div style="text-align: center; margin: 28px 0;">
+          <a href="${resetUrl}" style="background-color: #0284c7; color: #ffffff; padding: 12px 26px; text-decoration: none; border-radius: 6px; font-weight: bold; font-size: 15px; display: inline-block;">
+            Reset Password
+          </a>
+        </div>
+        <p style="color: #64748b; font-size: 13px; line-height: 1.5;">
+          This link expires in <strong>1 hour</strong>. If you did not request a password reset, you can safely ignore this email—your existing password remains unchanged.
+        </p>
+        <p style="color: #64748b; font-size: 12.5px; word-break: break-all;">
+          Or copy and paste this link into your browser:<br/>
+          <a href="${resetUrl}" style="color: #0284c7;">${resetUrl}</a>
+        </p>
+        <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+        <p style="color: #94a3b8; font-size: 12px; margin-bottom: 0;">NeoCare Neonatal Incubator Monitoring System</p>
+      </div>
+    `;
+
+    const info = await transporter.sendMail({
+      from: fromAddress,
+      to: toEmail,
+      subject,
+      text: `Hello ${recipientName || "User"},\n\nReset your NeoCare password using this link (expires in 1 hour):\n${resetUrl}\n\nIf you did not request this, ignore this email.\n\nNeoCare Neonatal Incubator Monitoring System`,
+      html: htmlBody,
+    });
+
+    console.log(`[PASSWORD RESET EMAIL SENT] To: ${toEmail} | Message ID: ${info.messageId}`);
+    return { success: true, emailSent: true, messageId: info.messageId };
+  } catch (err) {
+    console.error("[PASSWORD RESET EMAIL ERROR]", err.message);
+    return { success: false, emailSent: false, error: err.message };
+  }
+}
+
+module.exports = { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendClinicalAlertEmail, sendPasswordResetEmail };
