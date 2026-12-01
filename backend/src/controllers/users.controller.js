@@ -168,24 +168,14 @@ async function deleteUser(req, res) {
     }
 
     if (req.user.role === "system_admin") {
-      // Offboarding path: the only account a System Admin may remove is a
-      // Hospital In-Charge, and only when the hospital has no admitted patients.
-      // Without this, a hospital with an approved admin could never be deleted.
+      // System Admin can remove any Hospital In-Charge account (doctors/nurses
+      // and admitted patients in the hospital remain untouched and active).
       if (target.role !== "hospital_admin") {
         return res.status(403).json({ error: "System Admin cannot directly delete hospital staff. Please send a Review Request to the Hospital In-Charge." });
       }
-      const PatientModel = require("../models/Patient");
-      const admitted = target.hospitalId
-        ? await PatientModel.countDocuments({ hospitalId: target.hospitalId, dischargedAt: null })
-        : 0;
-      if (admitted > 0) {
-        return res.status(409).json({
-          error: `Cannot remove this Hospital In-Charge: ${admitted} patient(s) are still admitted in their hospital. Discharge them first.`,
-        });
-      }
       await User.findByIdAndDelete(id);
       emitDataChange("user", "delete", { id }, target.hospitalId);
-      return res.json({ message: `Hospital In-Charge ${target.name} removed. The hospital can now be reassigned or deleted once its remaining staff are removed.` });
+      return res.json({ message: `Hospital In-Charge "${target.name}" removed successfully.` });
     }
 
     if (String(target.hospitalId) !== String(req.user.hospitalId)) {

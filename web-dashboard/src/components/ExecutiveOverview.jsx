@@ -2301,7 +2301,28 @@ export default function ExecutiveOverview() {
 
               <div className="panel">
 
-                <h3 className="panel-title" style={{ marginBottom: 16 }}>Hospital In-Charge Credentials & Contact Details</h3>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
+                  <h3 className="panel-title" style={{ margin: 0 }}>Hospital In-Charge Credentials &amp; Contact Details</h3>
+                  {currentInCharge && (
+                    <button
+                      type="button"
+                      className="btn-reject"
+                      style={{
+                        height: 36,
+                        padding: "0 14px",
+                        fontSize: 13,
+                        fontWeight: 600,
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                      }}
+                      onClick={() => handleDeleteStaff(currentInCharge._id, currentInCharge.name, "hospital_admin")}
+                      title="Remove this Hospital In-Charge account"
+                    >
+                      Remove Hospital In-Charge
+                    </button>
+                  )}
+                </div>
 
                 {currentInCharge ? (
 
@@ -4076,7 +4097,7 @@ export default function ExecutiveOverview() {
 
                   </svg>
 
-                  <span>Delete {deleteModal.type === "ward" ? "NICU" : deleteModal.type === "incubator" ? "Incubator" : deleteModal.type === "doctor" ? "Doctor" : deleteModal.type === "nurse" ? "Nurse" : "Staff Member"}</span>
+                  <span>Delete {deleteModal.type === "ward" ? "NICU" : deleteModal.type === "incubator" ? "Incubator" : deleteModal.type === "doctor" ? "Doctor" : deleteModal.type === "nurse" ? "Nurse" : deleteModal.type === "hospital_admin" ? "Hospital In-Charge" : "Staff Member"}</span>
 
                 </div>
 

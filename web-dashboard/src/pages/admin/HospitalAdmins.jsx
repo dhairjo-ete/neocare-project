@@ -58,6 +58,19 @@ export default function HospitalAdmins() {
     }
   }
 
+  async function handleRemoveAdmin(adminUser) {
+    if (!window.confirm(`Remove Hospital In-Charge "${adminUser.name}"? Their account will be permanently deleted.`)) return;
+    setError("");
+    setSuccess("");
+    try {
+      const { data } = await axiosClient.delete(`/users/${adminUser._id}`);
+      setSuccess(data?.message || `Hospital In-Charge "${adminUser.name}" removed.`);
+      loadUsers();
+    } catch (err) {
+      setError(err?.response?.data?.error || "Could not remove hospital in-charge");
+    }
+  }
+
   const [searchQuery, setSearchQuery] = useState("");
 
   const filteredUsers = users.filter((u) => {
@@ -164,9 +177,21 @@ export default function HospitalAdmins() {
                   </CustomSelect>
                 </td>
                 <td style={{ textAlign: "right" }}>
-                  <button className="btn-small-outline" onClick={() => handleAssign(u._id)}>
-                    Save
-                  </button>
+                  <div style={{ display: "inline-flex", gap: 6, justifyContent: "flex-end" }}>
+                    <button className="btn-small-outline" onClick={() => handleAssign(u._id)}>
+                      Save
+                    </button>
+                    {currentUser?.role === "system_admin" && (
+                      <button
+                        type="button"
+                        className="btn-reject"
+                        style={{ height: 30, padding: "0 10px", fontSize: 12 }}
+                        onClick={() => handleRemoveAdmin(u)}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
