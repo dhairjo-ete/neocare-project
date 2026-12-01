@@ -375,10 +375,95 @@ async function sendPasswordResetEmail({ toEmail, recipientName, role, token, isA
   return dispatchEmail({ to: toEmail, subject, text, html, senderName: "NeoCare Platform" });
 }
 
+async function sendAccountApprovedEmail({
+  toEmail,
+  recipientName,
+  role,
+  hospitalName,
+  approvedByName,
+  mustChangePassword = false,
+}) {
+  if (!toEmail) {
+    return { success: false, emailSent: false, error: "No recipient email address" };
+  }
+
+  const frontendUrl = getFrontendUrl();
+  const loginUrl = `${frontendUrl}/login`;
+
+  const roleLabels = {
+    hospital_admin: "Hospital In-Charge",
+    doctor: "Attending Physician / Doctor",
+    nurse: "Clinical Duty Nurse",
+  };
+  const roleLabel = roleLabels[role] || String(role || "Staff").replace(/_/g, " ").toUpperCase();
+  const portalTab = role === "hospital_admin" ? "Hospital In-Charge" : "Doctor / Nurse";
+  const approverText = role === "hospital_admin"
+    ? (approvedByName ? `${approvedByName} (Platform System Administrator)` : "Platform System Administrator")
+    : (approvedByName ? `${approvedByName} (Hospital In-Charge)` : "your Hospital In-Charge");
+
+  console.log("\n=======================================================");
+  console.log(`[EMAIL SERVICE] Sending Account Approval Confirmation to ${toEmail}`);
+  console.log(`[RECIPIENT] ${recipientName} (${roleLabel})`);
+
+  const subject = hospitalName
+    ? `[NeoCare] Account Approved — ${hospitalName}`
+    : `[NeoCare] Account Approved & Activated`;
+
+  const licenseNoteText = (["doctor", "nurse"].includes(role) && mustChangePassword)
+    ? "\nFirst-Time Sign In: If this is your first login, use your Medical / Nursing License Number as your initial password—you will be prompted to create your permanent password.\n"
+    : "";
+
+  const text =
+    `Hello ${recipientName || "User"},\n\n` +
+    `Congratulations! Your ${roleLabel} account${hospitalName ? ` for ${hospitalName}` : ""} has been approved by ${approverText} and is now active.\n\n` +
+    `Login Email: ${toEmail}\n` +
+    `Portal Tab: ${portalTab}\n` +
+    `Login URL: ${loginUrl}\n` +
+    licenseNoteText +
+    `\nNeoCare Neonatal Incubator Monitoring System`;
+
+  const licenseNoteHtml = (["doctor", "nurse"].includes(role) && mustChangePassword)
+    ? `
+      <div style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 6px; padding: 12px 14px; margin: 16px 0; font-size: 13px; color: #0c4a6e; line-height: 1.5;">
+        <strong>First-Time Sign In:</strong> Use your <strong>Medical / Nursing License Number</strong> as your initial password if you haven't set a personal password yet. You will be prompted to set a permanent password right after logging in.
+      </div>
+    `
+    : "";
+
+  const html = `
+    <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 580px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 10px; background: #ffffff;">
+      <div style="border-bottom: 3px solid #16a34a; padding-bottom: 12px; margin-bottom: 18px;">
+        <h2 style="color: #15803d; margin: 0; font-size: 20px;">Account Approved &amp; Activated</h2>
+        <p style="color: #64748b; font-size: 13px; margin: 4px 0 0;">NeoCare Neonatal Incubator Monitoring System</p>
+      </div>
+      <p style="color: #334155; font-size: 15px; line-height: 1.5;">Hello <strong>${recipientName || "User"}</strong>,</p>
+      <p style="color: #334155; font-size: 14.5px; line-height: 1.55;">
+        Your <strong>${roleLabel}</strong> account${hospitalName ? ` at <strong>${hospitalName}</strong>` : ""} has been officially approved by <strong>${approverText}</strong>. Your account is now active and ready to use.
+      </p>
+      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 14px 16px; margin: 18px 0;">
+        <p style="margin: 4px 0; font-size: 13.5px; color: #334155;"><strong>Login Portal:</strong> ${portalTab}</p>
+        <p style="margin: 4px 0; font-size: 13.5px; color: #334155;"><strong>Registered Email:</strong> <code style="background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">${toEmail}</code></p>
+        ${hospitalName ? `<p style="margin: 4px 0; font-size: 13.5px; color: #334155;"><strong>Hospital:</strong> ${hospitalName}</p>` : ""}
+      </div>
+      ${licenseNoteHtml}
+      <div style="text-align: center; margin: 24px 0;">
+        <a href="${loginUrl}" style="background-color: #16a34a; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 6px; font-weight: 600; font-size: 14.5px; display: inline-block;">
+          Sign in to NeoCare Portal
+        </a>
+      </div>
+      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 22px 0;" />
+      <p style="color: #94a3b8; font-size: 12px; margin-bottom: 0;">NeoCare Neonatal Incubator Monitoring System</p>
+    </div>
+  `;
+
+  return dispatchEmail({ to: toEmail, subject, text, html, senderName: "NeoCare Platform" });
+}
+
 module.exports = {
   generateVerificationToken,
   sendVerificationEmail,
   sendStaffWelcomeEmail,
   sendClinicalAlertEmail,
   sendPasswordResetEmail,
+  sendAccountApprovedEmail,
 };

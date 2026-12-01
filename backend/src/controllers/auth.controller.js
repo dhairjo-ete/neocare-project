@@ -4,7 +4,7 @@ const jwt = require("jsonwebtoken");
 const User = require("../models/User");
 const Hospital = require("../models/Hospital");
 const Notification = require("../models/Notification");
-const { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendPasswordResetEmail } = require("../services/emailService");
+const { generateVerificationToken, sendVerificationEmail, sendStaffWelcomeEmail, sendPasswordResetEmail, sendAccountApprovedEmail } = require("../services/emailService");
 const { emitNotification, emitDataChange } = require("../sockets/socket");
 
 
@@ -586,11 +586,15 @@ async function approveUser(req, res) {
         return res.status(403).json({ error: "System Admin can only approve Hospital In-Charge accounts. Doctors and nurses must be approved by their Hospital In-Charge." });
       }
     } else if (req.user.role === "hospital_admin") {
+      if (!["doctor", "nurse"].includes(targetUser.role)) {
+        return res.status(403).json({ error: "Hospital In-Charge can only approve doctor and nurse accounts." });
+      }
       if (String(targetUser.hospitalId) !== String(req.user.hospitalId)) {
         return res.status(403).json({ error: "You can only approve staff in your hospital" });
       }
     }
 
+    const wasAlreadyApproved = Boolean(targetUser.isApproved);
     targetUser.isApproved = true;
     // Auto verify email if approved directly by admin
     targetUser.isEmailVerified = true;
@@ -598,9 +602,32 @@ async function approveUser(req, res) {
 
     emitDataChange("user", "approve", targetUser);
 
+    let emailResult = { emailSent: false };
+    if (!wasAlreadyApproved && targetUser.email) {
+      try {
+        let hospitalName = "";
+        if (targetUser.hospitalId) {
+          const hospital = await Hospital.findById(targetUser.hospitalId).select("name");
+          hospitalName = hospital?.name || "";
+        }
+        const approver = await User.findById(req.user.id).select("name");
+        emailResult = await sendAccountApprovedEmail({
+          toEmail: targetUser.email,
+          recipientName: targetUser.name,
+          role: targetUser.role,
+          hospitalName,
+          approvedByName: approver?.name || "",
+          mustChangePassword: Boolean(targetUser.mustChangePassword),
+        });
+      } catch (mailErr) {
+        console.warn("[approveUser] Approval confirmation email failed:", mailErr.message);
+      }
+    }
+
     res.json({
-      message: `Account for ${targetUser.name} (${targetUser.role}) successfully verified and approved!`,
+      message: `Account for ${targetUser.name} (${targetUser.role}) successfully verified and approved!${emailResult.emailSent ? " Confirmation email sent." : ""}`,
       user: targetUser,
+      emailSent: Boolean(emailResult.emailSent),
     });
   } catch (err) {
     res.status(500).json({ error: "Failed to approve user" });
